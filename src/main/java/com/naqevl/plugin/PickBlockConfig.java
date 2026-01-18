@@ -8,13 +8,13 @@ public class PickBlockConfig {
 
     // 1. Codec definition for serialization/deserialization
     public static final BuilderCodec<PickBlockConfig> CODEC = BuilderCodec.builder(PickBlockConfig.class, PickBlockConfig::new)
-            .append(new KeyedCodec<Boolean>("UseLeftMostHotbarSlot", Codec.BOOLEAN),
-                    (config, value, info) -> config.useLeftMostHotbarSlot = value, // Setter
-                    (config, info) -> config.useLeftMostHotbarSlot)               // Getter
+            .append(new KeyedCodec<>("UseLeftMostHotbarSlot", Codec.BOOLEAN),
+                    (config, value, _) -> config.useLeftMostHotbarSlot = value, // Setter
+                    (config, _) -> config.useLeftMostHotbarSlot)               // Getter
             .add()
-            .append(new KeyedCodec<Boolean>("CanPullFromBackpack", Codec.BOOLEAN),
-                    (config, value, info) -> config.canPullFromBackpack = value, // Setter
-                    (config, info) -> config.canPullFromBackpack)               // Getter
+            .append(new KeyedCodec<>("CanPullFromBackpack", Codec.BOOLEAN),
+                    (config, value, _) -> config.canPullFromBackpack = value, // Setter
+                    (config, _) -> config.canPullFromBackpack)               // Getter
             .add()
             .build();
 

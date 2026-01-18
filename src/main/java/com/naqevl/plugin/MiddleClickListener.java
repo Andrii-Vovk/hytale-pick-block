@@ -1,7 +1,5 @@
 package com.naqevl.plugin;
 
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
 import com.hypixel.hytale.logger.HytaleLogger;
 import com.hypixel.hytale.protocol.InteractionType;
 import com.hypixel.hytale.protocol.Packet;
@@ -96,8 +94,6 @@ public class MiddleClickListener {
                 return;
             }
 
-            Gson gson = new GsonBuilder().setPrettyPrinting().serializeNulls().create();
-
             var interactionBlock = world.getBlockType(position.x, position.y, position.z);
 
             if(interactionBlock == null)   {
@@ -110,7 +106,7 @@ public class MiddleClickListener {
             if (handleSearchStorage(player, interactionBlock, playerRef)) return;
 
             if(this.config.isCanPullFromBackpack()) {
-                if (handleSearchBackpack(player, interactionBlock, playerRef)) return;
+                handleSearchBackpack(player, interactionBlock, playerRef);
             }
         });
     }
@@ -127,8 +123,8 @@ public class MiddleClickListener {
         return ItemContainerUtils.toStream(hotbar).anyMatch((entry) -> {
             if (interactionBlockItem.getId().equals(entry.getValue().getItemId())) {
 
-                inventory.setActiveHotbarSlot((byte) entry.getKey().byteValue());
-                playerRef.getPacketHandler().writeNoCache(new SetActiveSlot(Inventory.HOTBAR_SECTION_ID, (byte) entry.getKey().byteValue()));
+                inventory.setActiveHotbarSlot(entry.getKey().byteValue());
+                playerRef.getPacketHandler().writeNoCache(new SetActiveSlot(Inventory.HOTBAR_SECTION_ID, entry.getKey().byteValue()));
 
                 return true;
             }
