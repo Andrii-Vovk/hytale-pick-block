@@ -182,6 +182,7 @@ public class MiddleClickListener {
         });
     }
 
+    @SuppressWarnings("UnusedReturnValue")
     private boolean handleSearchBackpack(Player player, BlockType interactionBlock, PlayerRef playerRef) {
         var inventory = player.getInventory();
 
