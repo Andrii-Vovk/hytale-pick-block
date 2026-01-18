@@ -5,13 +5,10 @@ import com.hypixel.hytale.protocol.InteractionType;
 import com.hypixel.hytale.protocol.Packet;
 import com.hypixel.hytale.protocol.packets.interaction.SyncInteractionChain;
 import com.hypixel.hytale.protocol.packets.interaction.SyncInteractionChains;
-import com.hypixel.hytale.protocol.packets.inventory.MoveItemStack;
-import com.hypixel.hytale.protocol.packets.inventory.SetActiveSlot;
 import com.hypixel.hytale.server.core.asset.type.blocktype.config.BlockType;
 import com.hypixel.hytale.server.core.auth.PlayerAuthentication;
 import com.hypixel.hytale.server.core.entity.entities.Player;
 import com.hypixel.hytale.server.core.inventory.Inventory;
-import com.hypixel.hytale.server.core.inventory.container.ItemContainer;
 import com.hypixel.hytale.server.core.io.PacketHandler;
 import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.Universe;
@@ -85,8 +82,6 @@ public class MiddleClickListener {
             return;
         }
 
-        LOGGER.atInfo().log("[MiddleClick] Received interaction packet from player: " + playerRef.getUsername());
-
         world.execute(() -> {
             var player = ref.getStore().getComponent(ref, Player.getComponentType());
             if (player == null) {
@@ -105,7 +100,7 @@ public class MiddleClickListener {
             if (handleSearchToolbar(player, interactionBlock, playerRef)) return;
             if (handleSearchStorage(player, interactionBlock, playerRef)) return;
 
-            if(this.config.isCanPullFromBackpack()) {
+            if (this.config.isCanPullFromBackpack()) {
                 handleSearchBackpack(player, interactionBlock, playerRef);
             }
         });
@@ -113,19 +108,14 @@ public class MiddleClickListener {
 
     private boolean handleSearchToolbar(Player player, BlockType interactionBlock, PlayerRef playerRef) {
         var inventory = player.getInventory();
-
-        ItemContainer hotbar = inventory.getHotbar();
-
+        var hotbar = inventory.getHotbar();
         var interactionBlockItem = interactionBlock.getItem();
 
         if (interactionBlockItem == null) return false;
 
         return ItemContainerUtils.toStream(hotbar).anyMatch((entry) -> {
             if (interactionBlockItem.getId().equals(entry.getValue().getItemId())) {
-
-                inventory.setActiveHotbarSlot(entry.getKey().byteValue());
-                playerRef.getPacketHandler().writeNoCache(new SetActiveSlot(Inventory.HOTBAR_SECTION_ID, entry.getKey().byteValue()));
-
+                ItemContainerUtils.setActiveSlot(inventory, playerRef, entry.getKey().byteValue());
                 return true;
             }
             return false;
@@ -134,48 +124,13 @@ public class MiddleClickListener {
 
     private boolean handleSearchStorage(Player player, BlockType interactionBlock, PlayerRef playerRef) {
         var inventory = player.getInventory();
-
-        var storageStream = ItemContainerUtils.toStream(inventory.getStorage());
-        var hotBar = inventory.getHotbar();
-
         var interactionBlockItem = interactionBlock.getItem();
 
         if (interactionBlockItem == null) return false;
 
-        return storageStream.anyMatch((entry) -> {
+        return ItemContainerUtils.toStream(inventory.getStorage()).anyMatch((entry) -> {
             if (interactionBlockItem.getId().equals(entry.getValue().getItemId())) {
-                // look for the first empty slot and put the item there
-                if (this.config.isUseLeftMostHotbarSlot()) {
-                    for (byte i = 0; i < hotBar.getCapacity(); i++) {
-                        if (hotBar.getItemStack(i) == null) {
-                            inventory.setActiveHotbarSlot(i);
-                            playerRef.getPacketHandler().writeNoCache(new SetActiveSlot(Inventory.HOTBAR_SECTION_ID, i));
-
-                            inventory.moveItem(Inventory.STORAGE_SECTION_ID, entry.getKey(), entry.getValue().getQuantity(), Inventory.HOTBAR_SECTION_ID, i);
-                            playerRef.getPacketHandler().writeNoCache(new MoveItemStack(Inventory.STORAGE_SECTION_ID, entry.getKey(), Inventory.HOTBAR_SECTION_ID, i, entry.getValue().getQuantity()));
-
-                            return true;
-                        }
-                    }
-                } else {
-                    for (byte i = (byte) (hotBar.getCapacity() - 1); i >= 0; i--) {
-                        if (hotBar.getItemStack(i) == null) {
-                            inventory.setActiveHotbarSlot(i);
-                            playerRef.getPacketHandler().writeNoCache(new SetActiveSlot(Inventory.HOTBAR_SECTION_ID, i));
-
-                            inventory.moveItem(Inventory.STORAGE_SECTION_ID, entry.getKey(), entry.getValue().getQuantity(), Inventory.HOTBAR_SECTION_ID, i);
-                            playerRef.getPacketHandler().writeNoCache(new MoveItemStack(Inventory.STORAGE_SECTION_ID, entry.getKey(), Inventory.HOTBAR_SECTION_ID, i, entry.getValue().getQuantity()));
-
-                            return true;
-                        }
-                    }
-                }
-
-                // if there is no empty slot, swap it with the currently active one
-                byte activeSlot = inventory.getActiveHotbarSlot();
-                inventory.moveItem(Inventory.STORAGE_SECTION_ID, entry.getKey(), entry.getValue().getQuantity(), Inventory.HOTBAR_SECTION_ID, activeSlot);
-                playerRef.getPacketHandler().writeNoCache(new MoveItemStack(Inventory.STORAGE_SECTION_ID, entry.getKey(), Inventory.HOTBAR_SECTION_ID, activeSlot, entry.getValue().getQuantity()));
-
+                ItemContainerUtils.moveToHotbar(inventory, playerRef, this.config.isUseLeftMostHotbarSlot(), Inventory.STORAGE_SECTION_ID, entry.getKey(), entry.getValue().getQuantity());
                 return true;
             }
             return false;
@@ -185,87 +140,33 @@ public class MiddleClickListener {
     @SuppressWarnings("UnusedReturnValue")
     private boolean handleSearchBackpack(Player player, BlockType interactionBlock, PlayerRef playerRef) {
         var inventory = player.getInventory();
-
         var backpack = inventory.getBackpack();
         if (backpack == null) return false;
 
-        var backpackStream = ItemContainerUtils.toStream(backpack);
-        var hotBar = inventory.getHotbar();
-        var storage = inventory.getStorage();
-
         var interactionBlockItem = interactionBlock.getItem();
-
         if (interactionBlockItem == null) return false;
 
-        return backpackStream.anyMatch((entry) -> {
+        return ItemContainerUtils.toStream(backpack).anyMatch((entry) -> {
             if (interactionBlockItem.getId().equals(entry.getValue().getItemId())) {
-                // look for the first empty slot in the hotbar and put the item there
-                if (this.config.isUseLeftMostHotbarSlot()) {
-                    for (byte i = 0; i < hotBar.getCapacity(); i++) {
-                        if (hotBar.getItemStack(i) == null) {
-                            inventory.setActiveHotbarSlot(i);
-                            playerRef.getPacketHandler().writeNoCache(new SetActiveSlot(Inventory.HOTBAR_SECTION_ID, i));
-
-                            inventory.moveItem(Inventory.BACKPACK_SECTION_ID, entry.getKey(), entry.getValue().getQuantity(), Inventory.HOTBAR_SECTION_ID, i);
-                            playerRef.getPacketHandler().writeNoCache(new MoveItemStack(Inventory.BACKPACK_SECTION_ID, entry.getKey(), Inventory.HOTBAR_SECTION_ID, i, entry.getValue().getQuantity()));
-
-                            return true;
-                        }
-                    }
-                } else {
-                    for (byte i = (byte) (hotBar.getCapacity() - 1); i >= 0; i--) {
-                        if (hotBar.getItemStack(i) == null) {
-                            inventory.setActiveHotbarSlot(i);
-                            playerRef.getPacketHandler().writeNoCache(new SetActiveSlot(Inventory.HOTBAR_SECTION_ID, i));
-
-                            inventory.moveItem(Inventory.BACKPACK_SECTION_ID, entry.getKey(), entry.getValue().getQuantity(), Inventory.HOTBAR_SECTION_ID, i);
-                            playerRef.getPacketHandler().writeNoCache(new MoveItemStack(Inventory.BACKPACK_SECTION_ID, entry.getKey(), Inventory.HOTBAR_SECTION_ID, i, entry.getValue().getQuantity()));
-
-                            return true;
-                        }
-                    }
+                var hotbar = inventory.getHotbar();
+                int emptyHotbarSlot = ItemContainerUtils.findEmptySlot(hotbar, this.config.isUseLeftMostHotbarSlot());
+                if (emptyHotbarSlot != -1) {
+                    ItemContainerUtils.setActiveSlot(inventory, playerRef, (byte) emptyHotbarSlot);
+                    ItemContainerUtils.moveItem(inventory, playerRef, Inventory.BACKPACK_SECTION_ID, entry.getKey(), entry.getValue().getQuantity(), Inventory.HOTBAR_SECTION_ID, emptyHotbarSlot);
+                    return true;
                 }
 
-                // if there are no empty slots in the hotbar, try to move active item to storage
                 byte activeSlot = inventory.getActiveHotbarSlot();
-                var activeItem = hotBar.getItemStack(activeSlot);
+                var activeItem = hotbar.getItemStack((short) activeSlot);
 
                 if (activeItem != null) {
-                    if (this.config.isUseLeftMostHotbarSlot()) {
-                        for (short i = 0; i < storage.getCapacity(); i++) {
-                            if (storage.getItemStack(i) == null) {
-                                // move active item to storage
-                                inventory.moveItem(Inventory.HOTBAR_SECTION_ID, activeSlot, activeItem.getQuantity(), Inventory.STORAGE_SECTION_ID, i);
-                                playerRef.getPacketHandler().writeNoCache(new MoveItemStack(Inventory.HOTBAR_SECTION_ID, activeSlot, Inventory.STORAGE_SECTION_ID, i, activeItem.getQuantity()));
-
-                                // move backpack item to the now empty hotbar slot
-                                inventory.moveItem(Inventory.BACKPACK_SECTION_ID, entry.getKey(), entry.getValue().getQuantity(), Inventory.HOTBAR_SECTION_ID, activeSlot);
-                                playerRef.getPacketHandler().writeNoCache(new MoveItemStack(Inventory.BACKPACK_SECTION_ID, entry.getKey(), Inventory.HOTBAR_SECTION_ID, activeSlot, entry.getValue().getQuantity()));
-
-                                return true;
-                            }
-                        }
-                    } else {
-                        for (short i = (short) (storage.getCapacity() - 1); i >= 0; i--) {
-                            if (storage.getItemStack(i) == null) {
-                                // move active item to storage
-                                inventory.moveItem(Inventory.HOTBAR_SECTION_ID, activeSlot, activeItem.getQuantity(), Inventory.STORAGE_SECTION_ID, i);
-                                playerRef.getPacketHandler().writeNoCache(new MoveItemStack(Inventory.HOTBAR_SECTION_ID, activeSlot, Inventory.STORAGE_SECTION_ID, i, activeItem.getQuantity()));
-
-                                // move backpack item to the now empty hotbar slot
-                                inventory.moveItem(Inventory.BACKPACK_SECTION_ID, entry.getKey(), entry.getValue().getQuantity(), Inventory.HOTBAR_SECTION_ID, activeSlot);
-                                playerRef.getPacketHandler().writeNoCache(new MoveItemStack(Inventory.BACKPACK_SECTION_ID, entry.getKey(), Inventory.HOTBAR_SECTION_ID, activeSlot, entry.getValue().getQuantity()));
-
-                                return true;
-                            }
-                        }
+                    int emptyStorageSlot = ItemContainerUtils.findEmptySlot(inventory.getStorage(), this.config.isUseLeftMostHotbarSlot());
+                    if (emptyStorageSlot != -1) {
+                        ItemContainerUtils.moveItem(inventory, playerRef, Inventory.HOTBAR_SECTION_ID, activeSlot, activeItem.getQuantity(), Inventory.STORAGE_SECTION_ID, emptyStorageSlot);
                     }
                 }
 
-                // if storage is full or no active item (should not happen if we got here), swap it with the currently active one
-                inventory.moveItem(Inventory.BACKPACK_SECTION_ID, entry.getKey(), entry.getValue().getQuantity(), Inventory.HOTBAR_SECTION_ID, activeSlot);
-                playerRef.getPacketHandler().writeNoCache(new MoveItemStack(Inventory.BACKPACK_SECTION_ID, entry.getKey(), Inventory.HOTBAR_SECTION_ID, activeSlot, entry.getValue().getQuantity()));
-
+                ItemContainerUtils.moveItem(inventory, playerRef, Inventory.BACKPACK_SECTION_ID, entry.getKey(), entry.getValue().getQuantity(), Inventory.HOTBAR_SECTION_ID, activeSlot);
                 return true;
             }
             return false;
