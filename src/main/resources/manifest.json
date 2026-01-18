@@ -1,14 +1,14 @@
 {
-    "Group": "Example",
-    "Name": "ExamplePlugin",
-    "Version": "0.0.2",
-    "Description": "An example plugin for HyTale!",
+    "Group": "Naqevl",
+    "Name": "PickBlock",
+    "Version": "1.0.0",
+    "Description": "Allows middle-clicking to pick block you are looking at in Hytale!",
     "Authors": [
         {
-            "Name": "It's you!"
+            "Name": "Naqevl"
         }
     ],
-    "Website": "example.org",
+    "Website": "https://github.com/Andrii-Vovk",
     "ServerVersion": "*",
     "Dependencies": {
         
@@ -17,6 +17,6 @@
         
     },
     "DisabledByDefault": false,
-    "Main": "org.example.plugin.ExamplePlugin",
+    "Main": "com.naqevl.plugin.PickBlockPlugin",
     "IncludesAssetPack": true
 }
