@@ -18,12 +18,16 @@ import com.hypixel.hytale.server.core.io.PacketHandler;
 import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.Universe;
 import com.naqevl.plugin.Extensions.ItemContainerUtils;
-import org.checkerframework.checker.nullness.compatqual.NonNullDecl;
 
 public class MiddleClickListener {
     private static final HytaleLogger LOGGER = PickBlockPlugin.LOGGER;
+    private final PickBlockConfig config;
 
-    public static void ListenToMiddleClick(PacketHandler handler, Packet packet) {
+    public MiddleClickListener(PickBlockConfig config) {
+        this.config = config;
+    }
+
+    public void ListenToMiddleClick(PacketHandler handler, Packet packet) {
         if (packet.getId() != MiddleClickConstants.INTERACTION_PACKET_ID) {
             return;
         }
@@ -34,7 +38,7 @@ public class MiddleClickListener {
         }
     }
 
-    private static void handleInteraction(PacketHandler handler, SyncInteractionChain interaction) {
+    private void handleInteraction(PacketHandler handler, SyncInteractionChain interaction) {
         if (interaction.interactionType != InteractionType.Pick) {
             return;
         }
@@ -96,19 +100,32 @@ public class MiddleClickListener {
 
             var interactionBlock = world.getBlockType(position.x, position.y, position.z);
 
+            if(interactionBlock == null)   {
+                LOGGER.atInfo().log("[MiddleClick] Received interaction packet with null block type");
+
+                return;
+            }
+
             if (handleSearchToolbar(player, interactionBlock, playerRef)) return;
             if (handleSearchStorage(player, interactionBlock, playerRef)) return;
+
+            if(this.config.isCanPullFromBackpack()) {
+                if (handleSearchBackpack(player, interactionBlock, playerRef)) return;
+            }
         });
     }
 
-    @NonNullDecl
-    private static boolean handleSearchToolbar(Player player, BlockType interactionBlock, PlayerRef playerRef) {
+    private boolean handleSearchToolbar(Player player, BlockType interactionBlock, PlayerRef playerRef) {
         var inventory = player.getInventory();
 
         ItemContainer hotbar = inventory.getHotbar();
 
+        var interactionBlockItem = interactionBlock.getItem();
+
+        if (interactionBlockItem == null) return false;
+
         return ItemContainerUtils.toStream(hotbar).anyMatch((entry) -> {
-            if (interactionBlock.getItem().getId().equals(entry.getValue().getItemId())) {
+            if (interactionBlockItem.getId().equals(entry.getValue().getItemId())) {
 
                 inventory.setActiveHotbarSlot((byte) entry.getKey().byteValue());
                 playerRef.getPacketHandler().writeNoCache(new SetActiveSlot(Inventory.HOTBAR_SECTION_ID, (byte) entry.getKey().byteValue()));
@@ -119,27 +136,42 @@ public class MiddleClickListener {
         });
     }
 
-    private static boolean handleSearchStorage(Player player, BlockType interactionBlock, PlayerRef playerRef) {
+    private boolean handleSearchStorage(Player player, BlockType interactionBlock, PlayerRef playerRef) {
         var inventory = player.getInventory();
-
-        LOGGER.atInfo().log("[MiddleClick] checking backpack");
 
         var storageStream = ItemContainerUtils.toStream(inventory.getStorage());
         var hotBar = inventory.getHotbar();
 
+        var interactionBlockItem = interactionBlock.getItem();
+
+        if (interactionBlockItem == null) return false;
 
         return storageStream.anyMatch((entry) -> {
-            if (interactionBlock.getItem().getId().equals(entry.getValue().getItemId())) {
+            if (interactionBlockItem.getId().equals(entry.getValue().getItemId())) {
                 // look for the first empty slot and put the item there
-                for (byte i = 0; i < hotBar.getCapacity(); i++) {
-                    if (hotBar.getItemStack(i) == null) {
-                        inventory.setActiveHotbarSlot(i);
-                        playerRef.getPacketHandler().writeNoCache(new SetActiveSlot(Inventory.HOTBAR_SECTION_ID, i));
+                if (this.config.isUseLeftMostHotbarSlot()) {
+                    for (byte i = 0; i < hotBar.getCapacity(); i++) {
+                        if (hotBar.getItemStack(i) == null) {
+                            inventory.setActiveHotbarSlot(i);
+                            playerRef.getPacketHandler().writeNoCache(new SetActiveSlot(Inventory.HOTBAR_SECTION_ID, i));
 
-                        inventory.moveItem(Inventory.STORAGE_SECTION_ID, entry.getKey(), entry.getValue().getQuantity(), Inventory.HOTBAR_SECTION_ID, i);
-                        playerRef.getPacketHandler().writeNoCache(new MoveItemStack(Inventory.STORAGE_SECTION_ID, entry.getKey(), Inventory.HOTBAR_SECTION_ID, i, entry.getValue().getQuantity()));
+                            inventory.moveItem(Inventory.STORAGE_SECTION_ID, entry.getKey(), entry.getValue().getQuantity(), Inventory.HOTBAR_SECTION_ID, i);
+                            playerRef.getPacketHandler().writeNoCache(new MoveItemStack(Inventory.STORAGE_SECTION_ID, entry.getKey(), Inventory.HOTBAR_SECTION_ID, i, entry.getValue().getQuantity()));
 
-                        return true;
+                            return true;
+                        }
+                    }
+                } else {
+                    for (byte i = (byte) (hotBar.getCapacity() - 1); i >= 0; i--) {
+                        if (hotBar.getItemStack(i) == null) {
+                            inventory.setActiveHotbarSlot(i);
+                            playerRef.getPacketHandler().writeNoCache(new SetActiveSlot(Inventory.HOTBAR_SECTION_ID, i));
+
+                            inventory.moveItem(Inventory.STORAGE_SECTION_ID, entry.getKey(), entry.getValue().getQuantity(), Inventory.HOTBAR_SECTION_ID, i);
+                            playerRef.getPacketHandler().writeNoCache(new MoveItemStack(Inventory.STORAGE_SECTION_ID, entry.getKey(), Inventory.HOTBAR_SECTION_ID, i, entry.getValue().getQuantity()));
+
+                            return true;
+                        }
                     }
                 }
 
@@ -147,6 +179,95 @@ public class MiddleClickListener {
                 byte activeSlot = inventory.getActiveHotbarSlot();
                 inventory.moveItem(Inventory.STORAGE_SECTION_ID, entry.getKey(), entry.getValue().getQuantity(), Inventory.HOTBAR_SECTION_ID, activeSlot);
                 playerRef.getPacketHandler().writeNoCache(new MoveItemStack(Inventory.STORAGE_SECTION_ID, entry.getKey(), Inventory.HOTBAR_SECTION_ID, activeSlot, entry.getValue().getQuantity()));
+
+                return true;
+            }
+            return false;
+        });
+    }
+
+    private boolean handleSearchBackpack(Player player, BlockType interactionBlock, PlayerRef playerRef) {
+        var inventory = player.getInventory();
+
+        var backpack = inventory.getBackpack();
+        if (backpack == null) return false;
+
+        var backpackStream = ItemContainerUtils.toStream(backpack);
+        var hotBar = inventory.getHotbar();
+        var storage = inventory.getStorage();
+
+        var interactionBlockItem = interactionBlock.getItem();
+
+        if (interactionBlockItem == null) return false;
+
+        return backpackStream.anyMatch((entry) -> {
+            if (interactionBlockItem.getId().equals(entry.getValue().getItemId())) {
+                // look for the first empty slot in the hotbar and put the item there
+                if (this.config.isUseLeftMostHotbarSlot()) {
+                    for (byte i = 0; i < hotBar.getCapacity(); i++) {
+                        if (hotBar.getItemStack(i) == null) {
+                            inventory.setActiveHotbarSlot(i);
+                            playerRef.getPacketHandler().writeNoCache(new SetActiveSlot(Inventory.HOTBAR_SECTION_ID, i));
+
+                            inventory.moveItem(Inventory.BACKPACK_SECTION_ID, entry.getKey(), entry.getValue().getQuantity(), Inventory.HOTBAR_SECTION_ID, i);
+                            playerRef.getPacketHandler().writeNoCache(new MoveItemStack(Inventory.BACKPACK_SECTION_ID, entry.getKey(), Inventory.HOTBAR_SECTION_ID, i, entry.getValue().getQuantity()));
+
+                            return true;
+                        }
+                    }
+                } else {
+                    for (byte i = (byte) (hotBar.getCapacity() - 1); i >= 0; i--) {
+                        if (hotBar.getItemStack(i) == null) {
+                            inventory.setActiveHotbarSlot(i);
+                            playerRef.getPacketHandler().writeNoCache(new SetActiveSlot(Inventory.HOTBAR_SECTION_ID, i));
+
+                            inventory.moveItem(Inventory.BACKPACK_SECTION_ID, entry.getKey(), entry.getValue().getQuantity(), Inventory.HOTBAR_SECTION_ID, i);
+                            playerRef.getPacketHandler().writeNoCache(new MoveItemStack(Inventory.BACKPACK_SECTION_ID, entry.getKey(), Inventory.HOTBAR_SECTION_ID, i, entry.getValue().getQuantity()));
+
+                            return true;
+                        }
+                    }
+                }
+
+                // if there are no empty slots in the hotbar, try to move active item to storage
+                byte activeSlot = inventory.getActiveHotbarSlot();
+                var activeItem = hotBar.getItemStack(activeSlot);
+
+                if (activeItem != null) {
+                    if (this.config.isUseLeftMostHotbarSlot()) {
+                        for (short i = 0; i < storage.getCapacity(); i++) {
+                            if (storage.getItemStack(i) == null) {
+                                // move active item to storage
+                                inventory.moveItem(Inventory.HOTBAR_SECTION_ID, activeSlot, activeItem.getQuantity(), Inventory.STORAGE_SECTION_ID, i);
+                                playerRef.getPacketHandler().writeNoCache(new MoveItemStack(Inventory.HOTBAR_SECTION_ID, activeSlot, Inventory.STORAGE_SECTION_ID, i, activeItem.getQuantity()));
+
+                                // move backpack item to the now empty hotbar slot
+                                inventory.moveItem(Inventory.BACKPACK_SECTION_ID, entry.getKey(), entry.getValue().getQuantity(), Inventory.HOTBAR_SECTION_ID, activeSlot);
+                                playerRef.getPacketHandler().writeNoCache(new MoveItemStack(Inventory.BACKPACK_SECTION_ID, entry.getKey(), Inventory.HOTBAR_SECTION_ID, activeSlot, entry.getValue().getQuantity()));
+
+                                return true;
+                            }
+                        }
+                    } else {
+                        for (short i = (short) (storage.getCapacity() - 1); i >= 0; i--) {
+                            if (storage.getItemStack(i) == null) {
+                                // move active item to storage
+                                inventory.moveItem(Inventory.HOTBAR_SECTION_ID, activeSlot, activeItem.getQuantity(), Inventory.STORAGE_SECTION_ID, i);
+                                playerRef.getPacketHandler().writeNoCache(new MoveItemStack(Inventory.HOTBAR_SECTION_ID, activeSlot, Inventory.STORAGE_SECTION_ID, i, activeItem.getQuantity()));
+
+                                // move backpack item to the now empty hotbar slot
+                                inventory.moveItem(Inventory.BACKPACK_SECTION_ID, entry.getKey(), entry.getValue().getQuantity(), Inventory.HOTBAR_SECTION_ID, activeSlot);
+                                playerRef.getPacketHandler().writeNoCache(new MoveItemStack(Inventory.BACKPACK_SECTION_ID, entry.getKey(), Inventory.HOTBAR_SECTION_ID, activeSlot, entry.getValue().getQuantity()));
+
+                                return true;
+                            }
+                        }
+                    }
+                }
+
+                // if storage is full or no active item (should not happen if we got here), swap it with the currently active one
+                inventory.moveItem(Inventory.BACKPACK_SECTION_ID, entry.getKey(), entry.getValue().getQuantity(), Inventory.HOTBAR_SECTION_ID, activeSlot);
+                playerRef.getPacketHandler().writeNoCache(new MoveItemStack(Inventory.BACKPACK_SECTION_ID, entry.getKey(), Inventory.HOTBAR_SECTION_ID, activeSlot, entry.getValue().getQuantity()));
 
                 return true;
             }
