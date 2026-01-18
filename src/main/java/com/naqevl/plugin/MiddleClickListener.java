@@ -157,7 +157,7 @@ public class MiddleClickListener {
                 }
 
                 byte activeSlot = inventory.getActiveHotbarSlot();
-                var activeItem = hotbar.getItemStack((short) activeSlot);
+                var activeItem = hotbar.getItemStack(activeSlot);
 
                 if (activeItem != null) {
                     int emptyStorageSlot = ItemContainerUtils.findEmptySlot(inventory.getStorage(), this.config.isUseLeftMostHotbarSlot());
